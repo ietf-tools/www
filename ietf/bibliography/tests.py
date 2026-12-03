@@ -1,4 +1,5 @@
 import pytest
+from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 from django.urls import reverse
@@ -91,6 +92,77 @@ class TestBibliography:
         assert response.status_code == 200
         html = response.content.decode()
         assert self.standard_page.title in html
+
+    def _admin_urls(self):
+        rfc_content_type = ContentType.objects.get_for_model(RFC)
+        return [
+            reverse("referenced_types"),
+            reverse("referenced_objects", args=[rfc_content_type.pk]),
+            reverse("referencing_pages", args=[rfc_content_type.pk, self.rfc_2026.pk]),
+        ]
+
+    def test_admin_views_require_login(self, client):
+        """
+        Anonymous visitors are redirected to the admin login page.
+        """
+        for url in self._admin_urls():
+            response = client.get(url)
+            assert response.status_code == 302
+            assert response["Location"].startswith(reverse("wagtailadmin_login"))
+
+    def test_admin_views_require_admin_access(self, client):
+        """
+        Logged in users without access to the admin can't see the views.
+        """
+        user = get_user_model().objects.create_user("no-admin", password="password")
+        client.force_login(user)
+        for url in self._admin_urls():
+            response = client.get(url)
+            assert response.status_code == 302
+            assert self.rfc_2026.title not in response.content.decode()
+
+    def test_unreferenced_objects_not_disclosed(self, admin_client):
+        """
+        Only content types and objects that are referenced by a bibliography
+        item can be looked up.
+        """
+        user = get_user_model().objects.get(username="admin")
+        user_content_type = ContentType.objects.get_for_model(user)
+        rfc_content_type = ContentType.objects.get_for_model(RFC)
+        unreferenced_rfc = RFC.objects.create(name="draft-test", title="T", rfc="1")
+
+        for url in [
+            # content type that is not referenced
+            reverse("referenced_objects", args=[user_content_type.pk]),
+            reverse("referencing_pages", args=[user_content_type.pk, user.pk]),
+            # object that is not referenced
+            reverse(
+                "referencing_pages", args=[rfc_content_type.pk, unreferenced_rfc.pk]
+            ),
+            # content type and object that do not exist
+            reverse("referenced_objects", args=[999999]),
+            reverse("referencing_pages", args=[999999, 1]),
+            reverse("referencing_pages", args=[rfc_content_type.pk, 999999]),
+        ]:
+            response = admin_client.get(url)
+            assert response.status_code == 404, url
+
+    def test_referenced_object_removed(self, admin_client):
+        """
+        The target of a BibliographyItem was deleted. The admin views should
+        not fail.
+        """
+        rfc_content_type = ContentType.objects.get_for_model(RFC)
+        rfc_pk = self.rfc_2026.pk
+        RFC.objects.filter(pk=rfc_pk).delete()
+        response = admin_client.get(
+            reverse("referenced_objects", args=[rfc_content_type.pk])
+        )
+        assert response.status_code == 200
+        response = admin_client.get(
+            reverse("referencing_pages", args=[rfc_content_type.pk, rfc_pk])
+        )
+        assert response.status_code == 404
 
     def test_render_page(self, client):
         """
