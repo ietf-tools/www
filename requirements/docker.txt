@@ -4,5 +4,5 @@
 #
 #    pip-compile docker.in
 #
-gunicorn==26.2.0
+gunicorn==27.0.1
     # via -r docker.in
