@@ -251,3 +251,26 @@ class TestBlog:
         )
         assert response.status_code == 302
         assert response.url == f"/about/groups/iesg/statements?{new_params}"
+
+    def test_copied_page_gets_new_first_published_at(self):
+        original = self.blog_page
+        original.save_revision().publish()
+        original.refresh_from_db()
+        original_date = original.first_published_at
+        assert original_date is not None
+
+        copy = original.copy(
+            update_attrs={"title": "Copied post", "slug": "copied-post"},
+            keep_live=False,
+        ).specific
+        assert copy.first_published_at is None
+        assert copy.get_latest_revision().content["first_published_at"] is None
+
+        before_publish = timezone.now()
+        copy.get_latest_revision_as_object().save_revision().publish()
+        copy.refresh_from_db()
+
+        assert copy.first_published_at is not None
+        assert copy.first_published_at != original_date
+        assert copy.first_published_at >= before_publish
+        assert copy.date == copy.first_published_at
