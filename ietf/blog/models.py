@@ -164,6 +164,9 @@ class BlogPage(Page, BibliographyMixin, PromoteMixin):
     )
     CONTENT_FIELD_MAP = {"body": "prepared_body"}
 
+    # Copies must get a fresh publication date (#693)
+    exclude_fields_in_copy = ["first_published_at", "last_published_at"]
+
     parent_page_types = [
         "blog.BlogIndexPage",
     ]
